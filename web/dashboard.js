@@ -117,6 +117,8 @@ async function apiFetch(endpoint, options = {}) {
                 const remoteToken = sessionStorage.getItem('vindex_remote_token') || '';
                 if (remoteToken && !headers.has('Authorization')) headers.set('Authorization', 'Bearer ' + remoteToken);
             } catch (e) {}
+            // ngrok free tier browser warning bypass for API calls
+            if (!headers.has('ngrok-skip-browser-warning')) headers.set('ngrok-skip-browser-warning', '1');
             opts.headers = headers;
             const response = await fetch(vindexApiUrl(endpoint), opts);
             if (!response.ok) {
