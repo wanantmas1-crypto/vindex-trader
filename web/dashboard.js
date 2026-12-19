@@ -111,7 +111,14 @@ async function apiFetch(endpoint, options = {}) {
     let lastErr = null;
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
         try {
-            const response = await fetch(vindexApiUrl(endpoint), options);
+            const opts = Object.assign({}, options);
+            const headers = new Headers(opts.headers || {});
+            try {
+                const remoteToken = sessionStorage.getItem('vindex_remote_token') || '';
+                if (remoteToken && !headers.has('Authorization')) headers.set('Authorization', 'Bearer ' + remoteToken);
+            } catch (e) {}
+            opts.headers = headers;
+            const response = await fetch(vindexApiUrl(endpoint), opts);
             if (!response.ok) {
                 let msg = `API error: ${response.status}`;
                 try { const e = await response.json(); if (e && e.error) msg = e.error; } catch {}
@@ -1398,10 +1405,17 @@ function connectWebSocket() {
     
     ws.onopen = () => {
         console.log('WebSocket connected');
+        // Remote read-only proxy may require auth as first WS message.
+        try {
+            const remoteToken = sessionStorage.getItem('vindex_remote_token') || '';
+            if (remoteToken) {
+                ws.send(JSON.stringify({ type: 'auth', token: remoteToken }));
+            }
+        } catch (e) {}
         updateConnectionStatus(true);
         
         // Request snapshot on connect
-        ws.send(JSON.stringify({ event: 'subscribe' }));
+        try { ws.send(JSON.stringify({ event: 'subscribe' })); } catch (e) {}
     };
     
     ws.onmessage = (event) => {
