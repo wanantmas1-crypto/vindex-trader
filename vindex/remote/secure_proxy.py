@@ -17,7 +17,7 @@ ALLOWED_ORIGINS = {o.strip() for o in os.environ.get("VINDEX_ALLOWED_ORIGINS", "
 TOKEN_ENV = "VINDEX_REMOTE_TOKEN"
 TOKEN_FILE_ENV = "VINDEX_REMOTE_TOKEN_FILE"
 RATE_LIMIT_WINDOW = int(os.environ.get("VINDEX_REMOTE_RATE_WINDOW_SEC", "60"))
-RATE_LIMIT_MAX = int(os.environ.get("VINDEX_REMOTE_RATE_MAX", "120"))
+RATE_LIMIT_MAX = int(os.environ.get("VINDEX_REMOTE_RATE_MAX", "300"))
 MAX_BODY_BYTES = int(os.environ.get("VINDEX_REMOTE_MAX_BODY_BYTES", "1048576"))
 SESSION_COOKIE = "vindex_remote_session"
 SESSION_TTL = int(os.environ.get("VINDEX_REMOTE_SESSION_TTL_SEC", "28800"))  # 8h
@@ -190,12 +190,13 @@ async def process_request(connection, request):
     body = b''
     return _proxy_http(method, path, headers, body)
 
-async def ws_handler(ws, path='/ws'):
-    headers = getattr(ws, 'request_headers', {})
+async def ws_handler(ws, path=None):
+    request = getattr(ws, 'request', None)
+    headers = request.headers if request else getattr(ws, 'request_headers', Headers())
     origin = headers.get("Origin", "")
     peer = getattr(ws, 'remote_address', ('unknown',0))[0]
-    path = urllib.parse.urlsplit(path or '/ws').path
-    if path != '/ws':
+    req_path = urllib.parse.urlsplit((getattr(request, 'path', None) or path or '/ws')).path
+    if req_path != '/ws':
         await ws.close(1008, "forbidden"); return
     if origin and not _origin_allowed(origin):
         _log("ws_deny_origin", ip=peer); await ws.close(1008, "origin not allowed"); return

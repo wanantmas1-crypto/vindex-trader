@@ -369,12 +369,27 @@ function updateStatus(isConnected, accountType, timestamp) {
         if (tradingMode.textContent !== at) tradingMode.textContent = at;
         tradingMode.classList.toggle('demo', accountType === 'DEMO');
     }
-    if (apiStatus && apiStatus.textContent !== 'API: Online') apiStatus.textContent = 'API: Online';
+    // API responded with real account data
+    lastApiOkAt = Date.now();
+    // Do not override WS connection state label here; WS state machine owns statusText/apiStatus.
+    const errorEl = document.getElementById('header-ws-error');
+    if (errorEl && connectionState === 'CONNECTED') { errorEl.style.display = 'none'; errorEl.textContent = ''; }
 }
 
 function showError(msg) {
-    if (statusText) statusText.textContent = msg;
     console.error('Dashboard error:', msg);
+    const m = String(msg || '');
+    if (m.includes('unauthorized') || m.includes('401')) {
+        setConnectionUiState('AUTHENTICATION_FAILED', 'Remote authentication required');
+        return;
+    }
+    if (m.includes('rate_limited') || m.includes('429')) {
+        const errorEl = document.getElementById('header-ws-error');
+        if (errorEl) { errorEl.style.display = 'inline-block'; errorEl.textContent = 'Rate limited - retrying'; }
+        return;
+    }
+    // Keep WS state machine as primary indicator; only show error when not connected.
+    if (connectionState !== 'CONNECTED' && statusText) statusText.textContent = m;
 }
 
 // --- Positions Data ---
@@ -1431,56 +1446,118 @@ function connectWebSocket() {
     }
 
     console.log('Connecting to WebSocket...');
+    setConnectionUiState('CONNECTING');
 
     try {
         ws = new WebSocket(wsUrl);
     } catch (e) {
         console.error('WebSocket init failed:', e);
-        updateConnectionStatus(false);
-        if (!wsReconnectTimer) {
-            wsReconnectTimer = setTimeout(() => { wsReconnectTimer = null; connectWebSocket(); }, 10000);
-        }
+        setConnectionUiState('DISCONNECTED', 'WebSocket init failed');
+        scheduleWsReconnect();
         return;
     }
-    
+
     ws.onopen = () => {
-        console.log('WebSocket connected');
-        // Remote read-only proxy may require auth as first WS message.
+        console.log('WebSocket socket opened (awaiting auth/data)');
+        // Remote read-only proxy may require auth as first WS message (cookie auth may also be used).
         try {
             const remoteToken = sessionStorage.getItem('vindex_remote_token') || '';
             if (remoteToken) {
                 ws.send(JSON.stringify({ type: 'auth', token: remoteToken }));
             }
         } catch (e) {}
-        updateConnectionStatus(true);
-        
-        // Request snapshot on connect
+        setConnectionUiState('AUTHENTICATING');
         try { ws.send(JSON.stringify({ event: 'subscribe' })); } catch (e) {}
     };
-    
+
     ws.onmessage = (event) => {
-        const msg = JSON.parse(event.data);
+        let msg;
+        try { msg = JSON.parse(event.data); } catch (e) { return; }
+        if (!wsAuthed) {
+            wsAuthed = true;
+            wsBackoffMs = 2000;
+            setConnectionUiState('CONNECTED');
+        }
         handleWebSocketEvent(msg);
     };
-    
-    ws.onclose = () => {
-        console.log('WebSocket disconnected, reconnecting in 2 seconds...');
-        updateConnectionStatus(false);
-        wsReconnectTimer = setTimeout(connectWebSocket, 2000);
+
+    ws.onclose = (evt) => {
+        const code = evt && typeof evt.code === 'number' ? evt.code : 0;
+        const reason = (evt && evt.reason) ? String(evt.reason) : '';
+        console.log('WebSocket disconnected', { code, reason });
+        wsAuthed = false;
+        if (code === 1008 || /unauthor/i.test(reason)) {
+            setConnectionUiState('AUTHENTICATION_FAILED', 'Remote authentication required');
+            showRemoteConnectPrompt();
+            // don't tight-loop; retry slowly in case user logs in
+            scheduleWsReconnect(15000);
+            return;
+        }
+        setConnectionUiState('RECONNECTING', reason || 'WebSocket disconnected');
+        scheduleWsReconnect();
     };
-    
+
     ws.onerror = (error) => {
         console.error('WebSocket error:', error);
-        updateConnectionStatus(false);
+        // onclose will handle reconnect/state
     };
 }
 
-function updateConnectionStatus(connected) {
-    if (statusDot) statusDot.classList.toggle('online', connected);
-    const st = connected ? 'Live Streaming' : 'Reconnecting...';
-    const api = connected ? 'WS: Connected' : 'WS: Disconnected';
+let wsAuthed = false;
+let wsBackoffMs = 2000;
+let wsMaxBackoffMs = 30000;
+let connectionState = 'INITIALISING';
+let lastApiOkAt = 0;
+let lastWsMsgAt = 0;
+
+function scheduleWsReconnect(delayMs) {
+    if (wsReconnectTimer) clearTimeout(wsReconnectTimer);
+    const wait = typeof delayMs === 'number' ? delayMs : wsBackoffMs;
+    wsBackoffMs = Math.min(wsMaxBackoffMs, Math.max(2000, Math.round(wait * 1.7)));
+    wsReconnectTimer = setTimeout(() => { wsReconnectTimer = null; connectWebSocket(); }, wait);
+}
+
+function setConnectionUiState(state, detail) {
+    connectionState = state;
+    if (statusDot) statusDot.classList.toggle('online', state === 'CONNECTED');
+    const statusMap = {
+        INITIALISING: 'Initialising...',
+        CONNECTING: 'Connecting...',
+        AUTHENTICATING: 'Authenticating...',
+        CONNECTED: 'Live Streaming',
+        RECONNECTING: 'Reconnecting...',
+        DISCONNECTED: 'Disconnected',
+        AUTHENTICATION_FAILED: 'Authentication required',
+        ENGINE_UNAVAILABLE: 'Engine unavailable',
+        STALE_DATA: 'Stale data'
+    };
+    const apiMap = {
+        INITIALISING: 'API: --',
+        CONNECTING: 'API: Connecting',
+        AUTHENTICATING: 'API: Auth required',
+        CONNECTED: 'WS: Connected',
+        RECONNECTING: 'WS: Reconnecting',
+        DISCONNECTED: 'WS: Disconnected',
+        AUTHENTICATION_FAILED: 'API: Auth required',
+        ENGINE_UNAVAILABLE: 'API: Engine unavailable',
+        STALE_DATA: 'WS: Stale'
+    };
+    const st = statusMap[state] || state;
+    const api = apiMap[state] || ('WS: ' + state);
     if (statusText && statusText.textContent !== st) statusText.textContent = st;
     if (apiStatus && apiStatus.textContent !== api) apiStatus.textContent = api;
+    const errorEl = document.getElementById('header-ws-error');
+    if (errorEl) {
+        const show = state !== 'CONNECTED';
+        errorEl.style.display = show ? 'inline-block' : 'none';
+        errorEl.textContent = detail || statusMap[state] || state;
+    }
+}
+
+// Backward-compatible name used by older code paths
+function updateConnectionStatus(connected) {
+    if (connected) { wsAuthed = true; setConnectionUiState('CONNECTED'); }
+    else { wsAuthed = false; setConnectionUiState('RECONNECTING'); }
 }
 
 function handleWebSocketEvent(msg) {
