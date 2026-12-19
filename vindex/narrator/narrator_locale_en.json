@@ -1,0 +1,57 @@
+{
+  "lang": "en",
+  "simple": true,
+  "reasons": {
+    "NO_BIAS": "I checked the market. The big picture (5-minute chart) is sideways, so I'm waiting. No trade.",
+    "NO_TRIGGER": "The trend is clear, but price hasn't pulled back to a good entry yet. I'm waiting.",
+    "SPREAD_SPIKE": "Trading cost (spread, the gap between buy and sell price) is unusually high right now, so I'm skipping this entry to protect profit.",
+    "COST_TOO_HIGH": "The expected move is too small compared with trading costs, so I'm skipping this trade to protect profit.",
+    "DEAD_MARKET": "The market is too quiet right now (small movement). I'm waiting for a clearer move.",
+    "NEWS_WINDOW": "An important news window is active. I'm not opening new trades to avoid sudden jumps.",
+    "PRE_CLOSE": "The market is close to closing or in a rollover period. I'm not opening new trades now.",
+    "DATA_STALE": "Price data is old or missing. I paused new trades until data is fresh again.",
+    "MAX_POSITIONS": "I already have the maximum number of open trades. I'll wait until one closes.",
+    "DAILY_LOSS": "The daily loss limit was reached. I'm not opening new trades today to protect the account.",
+    "MIN_LOT_EXCEEDS_RISK": "The smallest allowed trade size is too big for the current safety limit. I'm skipping this trade.",
+    "STOP_LEVEL_RISK": "The broker's minimum distance for stop loss (safety exit) or take profit could not be satisfied safely. I skipped the trade.",
+    "BROKER_REJECT": "The broker refused the order ({detail}). I did not retry in a risky way.",
+    "EXECUTED": "I opened a trade.",
+    "RANGE_TOO_SMALL": "The price range is too small compared with risk, so there isn't enough room for profit. I'm waiting.",
+    "MODE_COOLDOWN": "I already traded this price level recently. I'm waiting for cooldown to avoid repeating the same setup."
+  },
+  "exits": {
+    "TP1": "Trade reached the first profit target. I took part of the profit and moved the safety exit (stop loss) closer to breakeven.",
+    "TP2": "Trade reached the second profit target. I took more profit.",
+    "SL": "The safety exit (stop loss) was hit. The trade closed with a controlled loss.",
+    "SL_AMBIGUOUS": "Price hit both safety exit and target in the same bar; I assumed the safety exit first to be conservative.",
+    "QUICK_FAIL": "The trade moved against us quickly and broke the entry bar. I closed it early to limit loss.",
+    "TIME_STOP": "The trade didn't make enough progress in time, so I closed it.",
+    "MOMENTUM_FADE": "The trade gave back too much profit after moving in our favor, so I closed the rest.",
+    "EMA_CROSS": "Price closed back across its average (EMA20) against the trade, so I closed the runner.",
+    "TRAIL": "I'm letting the remaining part run and moving the safety exit to lock more profit.",
+    "MANAGED_EXIT": "The trade was closed by trade management rules.",
+    "EOD": "The trade was closed at end of data/session."
+  },
+  "events": {
+    "entry": "I {side} gold at {entry} because {reason}. Safety exit (stop loss) at {sl}. First profit target at {tp}. Setup quality {grade} of 3, so I used {size_desc} size. Money at risk if wrong: ${risk}.",
+    "partial": "Trade is +${profit}. I took part of the profit and moved the safety exit (stop loss) to breakeven, so this trade can no longer lose money.",
+    "runner": "I'm letting the remaining part run and following price upward to lock more profit.",
+    "throttle": "I lost 3 trades in a row, so I'm trading at half size for the next 5 trades to protect the account.",
+    "health_data_stale": "Price data stopped updating for {seconds} seconds. I paused new trades until it recovers.",
+    "danger_daily_loss": "Daily loss limit reached. I stopped opening new trades to protect your account.",
+    "danger_emergency": "Emergency stop is active. I am not opening new trades."
+  },
+  "glossary": {
+    "spread": "Spread is the gap between buy and sell price. It is a trading cost.",
+    "stop loss": "A stop loss is the safety exit that closes a trade if it goes wrong.",
+    "r": "R means risk. 1R is the amount you chose to risk on a trade.",
+    "breakeven": "Breakeven means moving the safety exit to near entry so the trade should not lose money.",
+    "partial close": "A partial close means taking some profit and leaving the rest of the trade open.",
+    "trend": "A trend is when price is generally moving up or down over time.",
+    "pullback": "A pullback is a small move against the trend before it may continue.",
+    "atr": "ATR is a measure of how much price usually moves. Bigger ATR means bigger movement.",
+    "expectancy": "Expectancy is the average result per trade over time. Positive is good, negative means losses on average.",
+    "drawdown": "Drawdown is how much the account falls from a peak before recovering.",
+    "slippage": "Slippage is the difference between expected price and actual fill price."
+  }
+}

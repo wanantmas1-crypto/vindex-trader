@@ -1,0 +1,768 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Vindex Trader</title>
+    <script>
+      (function(){
+        try {
+          var key='vindex-theme';
+          var saved=localStorage.getItem(key);
+          var mode=(saved==='light'||saved==='dark'||saved==='system')?saved:'system';
+          var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+          var resolved = mode==='system' ? (prefersDark ? 'dark' : 'light') : mode;
+          document.documentElement.setAttribute('data-theme', resolved);
+          document.documentElement.setAttribute('data-theme-mode', mode);
+        } catch(e) {
+          document.documentElement.setAttribute('data-theme','dark');
+          document.documentElement.setAttribute('data-theme-mode','system');
+        }
+      })();
+    </script>
+    <link rel="stylesheet" href="style.css?v=20261219x">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" crossorigin="anonymous" referrerpolicy="no-referrer" />
+</head>
+<body>
+    <!-- ========= TOP NAVIGATION ========= -->
+    <header class="top-nav">
+        <div class="nav-left">
+            <div class="brand-mark"><i class="fa-solid fa-chart-line" aria-hidden="true"></i></div>
+            <div class="brand-text">
+                <span class="brand">Vindex Trader</span>
+                <span class="brand-subtitle">Live Trading Dashboard</span>
+            </div>
+            <span class="instrument nav-instrument"><i class="fa-solid fa-coins" aria-hidden="true"></i> XAUUSD</span>
+        </div>
+        <div class="nav-right">
+            <div class="nav-status-group">
+                <div class="status-indicator nav-chip" title="Connection status">
+                    <span class="status-dot" id="status-dot"></span>
+                    <span id="status-text">Connecting...</span>
+                </div>
+                <span class="trading-mode nav-chip" id="trading-mode"><i class="fa-solid fa-shield-halved" aria-hidden="true"></i> DEMO</span>
+                <span class="api-status nav-chip" id="api-status"><i class="fa-solid fa-server" aria-hidden="true"></i> API: --</span>
+            </div>
+            <div id="liveTradingPanel" class="live-trading-panel">
+                <div class="live-trading-panel-left">
+                    <span id="liveTradingBadge" class="live-trading-badge is-off"><i class="fa-solid fa-lock" aria-hidden="true"></i> LIVE OFF</span>
+                    <span id="liveTradingMeta" class="live-trading-meta">Checking...</span>
+                </div>
+                <button id="liveTradingToggleBtn" class="btn-secondary btn-sm live-toggle-btn"><i class="fa-solid fa-power-off" aria-hidden="true"></i> Enable Live</button>
+            </div>
+            <div class="nav-actions">
+                <div class="theme-switch" id="theme-switch" aria-label="Theme mode">
+                    <button type="button" class="theme-btn" data-theme-mode="light" title="Light theme" aria-pressed="false"><i class="fa-solid fa-sun" aria-hidden="true"></i><span>Light</span></button>
+                    <button type="button" class="theme-btn" data-theme-mode="dark" title="Dark theme" aria-pressed="false"><i class="fa-solid fa-moon" aria-hidden="true"></i><span>Dark</span></button>
+                    <button type="button" class="theme-btn" data-theme-mode="system" title="System theme" aria-pressed="false"><i class="fa-solid fa-desktop" aria-hidden="true"></i><span>System</span></button>
+                </div>
+                <button id="risk-settings-btn-top" class="btn-secondary btn-sm" title="Risk & targets settings"><i class="fa-solid fa-sliders" aria-hidden="true"></i> Settings</button>
+                <button id="fix-health-btn" class="btn-secondary btn-sm" title="Run safe health recovery"><i class="fa-solid fa-screwdriver-wrench" aria-hidden="true"></i> Fix Health</button>
+            </div>
+        </div>
+    </header>
+
+    <!-- ========= BOT STATE BANNER ========= -->
+    <div id="health-alert-banner" class="health-alert-banner hidden" role="alert"></div>
+    <section class="bot-banner" id="bot-banner" aria-live="polite">
+        <div class="bot-banner-item bot-banner-controls">
+            <span class="bot-banner-label">Bot Control</span>
+            <div class="bot-control-row">
+                <span id="bot-state-text" class="status-pill status-pending">Checking...</span>
+                <button id="bot-run-btn" class="btn-primary btn-sm"><i class="fa-solid fa-play" aria-hidden="true"></i> Run</button>
+                <button id="bot-pause-btn" class="btn-secondary btn-sm"><i class="fa-solid fa-pause" aria-hidden="true"></i> Pause</button>
+                <button id="bot-stop-process-btn" class="btn-secondary btn-sm" title="Stop process (only safe when 0 positions)"><i class="fa-solid fa-stop" aria-hidden="true"></i> Stop</button>
+                <button id="risk-settings-btn" class="btn-secondary btn-sm"><i class="fa-solid fa-sliders" aria-hidden="true"></i> Risk</button>
+            </div>
+            <div id="bot-status-detail" class="bot-status-detail" aria-live="polite"></div>
+            <div id="bot-preflight-box" style="display:none"></div>
+        </div>
+<div class="bot-banner-item"><span class="bot-banner-label">Last Decision</span><span id="bot-last-decision">—</span></div>
+        <div class="bot-banner-item"><span class="bot-banner-label">Last Execution</span><span id="bot-last-execution">—</span></div>
+        <div class="bot-banner-item"><span class="bot-banner-label">Last Error</span><span id="bot-last-error">—</span></div>
+        <div class="bot-banner-item"><span class="bot-banner-label">Why no trade / Market</span><span id="bot-market-state" class="status-pill status-pending">—</span></div>
+        <div class="bot-banner-item"><span class="bot-banner-label">Spread/ATR/Regime</span><span id="bot-market-intel">—</span></div>
+        <div class="bot-banner-item"><span class="bot-banner-label">Market Trend</span><span id="bot-market-trend" class="status-pill status-pending">—</span></div>
+        <div class="bot-banner-item"><span class="bot-banner-label">Best Hours (EAT)</span><span id="bot-best-hours">Best 15:00–19:00 • Good 10:00–19:00 • Cautious 19:00–23:00 • Avoid 00:00–04:00</span></div>
+    </section>
+
+    <!-- ========= MARKET TICKER BAR ========= -->
+    <section class="market-ticker-bar" aria-label="Market ticker">
+        <div class="ticker-item"><span class="ticker-label">Symbol</span><span class="ticker-value" id="ticker-symbol">XAUUSD</span></div>
+        <div class="ticker-item"><span class="ticker-label">Bid</span><span class="ticker-value price" id="ticker-bid">--</span></div>
+        <div class="ticker-item"><span class="ticker-label">Ask</span><span class="ticker-value price" id="ticker-ask">--</span></div>
+        <div class="ticker-item"><span class="ticker-label">Spread</span><span class="ticker-value" id="ticker-spread">--</span></div>
+        <div class="ticker-item"><span class="ticker-label">Market</span><span class="ticker-value" id="ticker-market-status">--</span></div>
+        <div class="ticker-item"><span class="ticker-label">Session</span><span class="ticker-value" id="ticker-session">--</span></div>
+        <div class="ticker-item"><span class="ticker-label">Mode</span><span class="ticker-value" id="ticker-mode">DEMO</span></div>
+    </section>
+
+    <div id="risk-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="risk-modal-title">
+      <div class="modal-card">
+        <div class="modal-header"><h3 id="risk-modal-title">Risk Parameters</h3><button id="risk-modal-close" class="btn-secondary btn-sm"><i class="fa-solid fa-xmark" aria-hidden="true"></i> Close</button></div>
+        <p class="modal-note">Changes are saved to settings; restart the autonomous bot to apply to the running process.</p>
+        <div style="margin:10px 0 14px;">
+          <div style="font-size:12px;color:var(--text-muted);margin-bottom:6px;">Appearance</div>
+          <div class="theme-switch" aria-label="Theme mode">
+            <button type="button" class="theme-btn" data-theme-mode="light" title="Light theme" aria-pressed="false"><i class="fa-solid fa-sun" aria-hidden="true"></i><span>Light</span></button>
+            <button type="button" class="theme-btn" data-theme-mode="dark" title="Dark theme" aria-pressed="false"><i class="fa-solid fa-moon" aria-hidden="true"></i><span>Dark</span></button>
+            <button type="button" class="theme-btn" data-theme-mode="system" title="System theme" aria-pressed="false"><i class="fa-solid fa-desktop" aria-hidden="true"></i><span>System</span></button>
+          </div>
+        </div>
+        <form id="risk-form" class="risk-form">
+          <label>Per-trade stake (%) <input name="per_trade_risk_pct" type="number" step="0.01" min="0.01" required></label>
+          <label>Max open positions <input name="max_simultaneous_positions" type="number" step="1" min="1" required></label>
+          <label>Daily profit target (USD, 0=off) <input name="daily_profit_target_usd" type="number" step="0.01" min="0" required></label>
+          <label>Max daily drawdown (%) <input name="max_daily_drawdown_pct" type="number" step="0.1" min="0.1" required></label>
+          <div class="modal-actions"><button type="submit" class="btn-primary"><i class="fa-solid fa-floppy-disk" aria-hidden="true"></i> Save Settings</button><span id="risk-save-status" class="api-status status-pending"></span></div>
+        </form>
+      </div>
+    </div>
+
+    <!-- ========= ACCOUNT SUMMARY STRIP ========= -->
+    <section class="account-summary">
+        <h2>Account Summary</h2>
+        <div class="summary-grid" id="summary-grid">
+            <div class="summary-card">
+                <div class="summary-label">Balance</div>
+                <div class="summary-value" id="account-balance">—</div>
+                <div class="summary-label-secondary" id="account-currency">—</div>
+            </div>
+            <div class="summary-card">
+                <div class="summary-label">Equity</div>
+                <div class="summary-value" id="account-equity">—</div>
+                <div class="summary-delta" id="account-equity-delta">—</div>
+            </div>
+            <div class="summary-card">
+                <div class="summary-label">Floating P/L</div>
+                <div class="summary-value positive" id="account-floating-pl">—</div>
+                <div class="summary-label-secondary">Unrealised</div>
+            </div>
+            <div class="summary-card">
+                <div class="summary-label">Used Margin</div>
+                <div class="summary-value" id="account-used-margin">—</div>
+                <div class="summary-label-secondary">In use</div>
+            </div>
+            <div class="summary-card">
+                <div class="summary-label">Free Margin</div>
+                <div class="summary-value positive" id="account-free-margin">—</div>
+                <div class="summary-label-secondary">Available</div>
+            </div>
+            <div class="summary-card">
+                <div class="summary-label">Margin Level</div>
+                <div class="summary-value" id="account-margin-level">—</div>
+                <div class="summary-label-secondary">% of equity</div>
+            </div>
+            <div class="summary-card">
+                <div class="summary-label">Account #</div>
+                <div class="summary-value" id="account-number">—</div>
+                <div class="summary-label-secondary">Account ID</div>
+            </div>
+            <div class="summary-card">
+                <div class="summary-label">Leverage</div>
+                <div class="summary-value" id="account-leverage">—:1</div>
+                <div class="summary-label-secondary">Account ratio</div>
+            </div>
+        </div>
+    </section>
+
+    <!-- ========= MAIN WORKSPACE ========= -->
+    <main class="dashboard-main">
+        <div class="main-grid terminal-workspace">
+            <!-- Chart Panel (60%) -->
+            <div class="chart-panel">
+                <div class="panel-header">
+                    <h2><span id="chart-symbol-title">—</span> Market Data</h2>
+                    <div class="panel-header-controls">
+                        <div class="timeframe-selector">
+                            <select id="timeframe-selector" aria-label="Select timeframe">
+                                <option value="M1">M1</option><option value="M2">M2</option><option value="M3">M3</option><option value="M4">M4</option>
+                                <option value="M5">M5</option><option value="M6">M6</option><option value="M10">M10</option><option value="M12">M12</option>
+                                <option value="M15" selected>M15</option><option value="M20">M20</option><option value="M30">M30</option>
+                                <option value="H1">H1</option><option value="H2">H2</option><option value="H3">H3</option><option value="H4">H4</option>
+                                <option value="H6">H6</option><option value="H8">H8</option><option value="H12">H12</option>
+                                <option value="D1">D1</option><option value="W1">W1</option><option value="MN1">MN1</option>
+                            </select>
+                        </div>
+                        <span id="analysis-confidence" class="status-pill status-pending" title="Trade confidence / best timeframe">Confidence: —/100</span>
+                        <button class="btn-secondary btn-sm" id="chart-analyze-btn" aria-label="Analyze chart">Analyze</button>
+                        <button class="btn-secondary btn-sm" id="chart-entries-btn" aria-label="Show entries">Entries</button>
+                        <button class="btn-secondary btn-sm" id="chart-validate-btn" aria-label="Validate entry">Validate</button>
+                        <button class="btn-icon" id="chart-fullscreen" aria-label="Fullscreen">⧉</button>
+                        <button class="btn-icon" id="chart-zoom-in" aria-label="Zoom in">+</button>
+                        <button class="btn-icon" id="chart-zoom-out" aria-label="Zoom out">-</button>
+                    </div>
+                </div>
+                <div class="chart-container" id="chart-container"></div>
+                <div class="chart-meta" id="chart-meta">
+                    <div class="meta-item">Time: <span id="chart-time">—</span></div>
+                    <div class="meta-item">Volume: <span id="chart-volume">—</span></div>
+                    <div class="meta-item">Source: <span id="chart-source">MT5</span></div>
+                    <div class="meta-item">Status: <span id="chart-status">—</span></div>
+                    <div class="meta-item">Age: <span id="chart-age">—</span></div>
+                    <div class="meta-item">Last update: <span id="chart-last-update">—</span></div>
+                </div>
+            </div>
+
+            <!-- Intelligence / Right Panel -->
+            <div class="intelligence-panel terminal-side-panel">
+
+                <!-- Market Depth / Liquidity (honest state for OTC XAUUSD) -->
+                <div class="panel-section">
+                    <div class="section-header">
+                        <h3><i class="fa-solid fa-layer-group" aria-hidden="true"></i> Market Depth / Liquidity</h3>
+                        <span class="section-badge">XAUUSD OTC</span>
+                    </div>
+                    <div class="market-depth-box" style="font-size:12px;line-height:1.6;color:#C8CDD2;">
+                        <div style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid #2B3139;"><span style="color:#848E9C;">Bid (executable)</span><span id="depth-bid" style="color:#0ECB81;font-family:var(--font-mono);">--</span></div>
+                        <div style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid #2B3139;"><span style="color:#848E9C;">Ask (executable)</span><span id="depth-ask" style="color:#F6465D;font-family:var(--font-mono);">--</span></div>
+                        <div style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid #2B3139;"><span style="color:#848E9C;">Spread</span><span id="depth-spread" style="font-family:var(--font-mono);">--</span></div>
+                        <div style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid #2B3139;"><span style="color:#848E9C;">Last tick time</span><span id="depth-tick-time" style="font-family:var(--font-mono);">--</span></div>
+                        <div style="margin-top:8px;padding:8px 10px;background:#181A20;border:1px solid #2B3139;border-radius:4px;color:#848E9C;">
+                            <i class="fa-solid fa-circle-info" aria-hidden="true" style="color:#F0B90B;"></i>
+                            Full exchange order-book depth is unavailable for decentralized OTC XAUUSD. Showing broker executable bid/ask/tick data only.
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Recent Tick Activity -->
+                <div class="panel-section">
+                    <div class="section-header">
+                        <h3><i class="fa-solid fa-wave-square" aria-hidden="true"></i> Recent Tick / Trade Activity</h3>
+                        <span class="section-badge">Broker feed</span>
+                    </div>
+                    <div id="recent-ticks" style="font-size:12px;color:#848E9C;">Waiting for live tick data...</div>
+                </div>
+
+
+                </div>
+
+                <!-- Open Positions -->
+                <div class="panel-section" style="display:none">
+                    <div class="section-header">
+                        <h3>Open Positions</h3>
+                        <span class="section-badge" id="open-positions-count">0</span>
+                    </div>
+                    <div class="open-positions" id="open-positions-list"></div>
+                </div>
+
+                <!-- Market Regime -->
+                <div class="panel-section" style="display:none">
+                    <h3>Market Regime</h3>
+                    <div class="regime-display">
+                        <span class="regime-icon" id="regime-icon"></span>
+                        <span class="regime-text" id="regime-text">—</span>
+                    </div>
+                </div>
+
+                <!-- MT5 Charts / Symbols -->
+                <div class="panel-section" style="display:none">
+                    <div class="section-header">
+                        <h3>MT5 Charts / Symbols</h3>
+                        <span class="section-badge" id="mt5-symbols-count">0</span>
+                    </div>
+                    <div class="mt5-symbols" id="mt5-symbols-list" style="max-height:180px;overflow:auto;font-size:12px;line-height:1.5;color:#cbd5e1;"></div>
+                </div>
+
+                <!-- Session Intelligence (M15.31) -->
+                <div class="panel-section" style="display:none">
+                    <div class="section-header">
+                        <h3>Session Intelligence</h3>
+                        <span class="section-badge" id="session-badge">—</span>
+                    </div>
+                    <div id="session-intelligence" style="font-size:12px;line-height:1.6;color:#cbd5e1;">
+                        <div>Session: <span id="session-name">—</span></div>
+                        <div>London: <span id="session-london">—</span> | NY: <span id="session-ny">—</span></div>
+                        <div>Overlap: <span id="session-overlap">—</span></div>
+                        <div>Next transition (UTC): <span id="session-next">—</span></div>
+                        <div>Source: <span id="session-source">runtime_clock</span></div>
+                    </div>
+                </div>
+
+                <!-- Data Provenance (M15.27.3) -->
+                <div class="panel-section" style="display:none">
+                    <div class="section-header">
+                        <h3>Data Provenance</h3>
+                        <span class="section-badge" id="provenance-badge">—</span>
+                    </div>
+                    <div id="data-provenance" style="font-size:11px;line-height:1.5;color:#cbd5e1;white-space:normal;">
+                        <div><strong>Account</strong>: <span id="prov-account">—</span></div>
+                        <div><strong>Market/Tick</strong>: <span id="prov-tick">—</span></div>
+                        <div><strong>Chart</strong>: <span id="prov-chart">—</span></div>
+                        <div><strong>Positions</strong>: <span id="prov-positions">—</span></div>
+                        <div><strong>System</strong>: <span id="prov-system">—</span></div>
+                    </div>
+                </div>
+
+                <!-- Current Decision -->
+                <div class="panel-section" style="display:none">
+                    <h3>Strategy Decision</h3>
+                    <div class="decision-display">
+                        <span class="decision-badge" id="current-decision">WAIT</span>
+                        <span class="decision-detail" id="current-decision-detail">—</span>
+                    </div>
+                </div>
+
+                <!-- Current Candle Info -->
+                <div class="panel-section" style="display:none">
+                    <h3>Current Candle</h3>
+                    <div class="candle-display">
+                        <div class="candle-price">O: $<span id="candle-open">—</span></div>
+                        <div class="candle-price">H: $<span id="candle-high">—</span></div>
+                        <div class="candle-price">L: $<span id="candle-low">—</span></div>
+                        <div class="candle-price">C: $<span id="candle-close">—</span></div>
+                        <div class="candle-time">Time: <span id="candle-timestamp">—</span></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- ========= PERFORMANCE ANALYTICS ========= -->
+    <section class="performance-section">
+        <div class="section-header-full">
+            <h2>Performance Analytics</h2>
+            <div class="filter-group">
+                <select class="period-filter" id="period-filter" aria-label="Select period">
+                    <option value="all">All History</option>
+                    <option value="month" selected>This Month</option>
+                    <option value="week">Last 7 Days</option>
+                    <option value="day">Today</option>
+                </select>
+            </div>
+        </div>
+
+        <!-- Summary Stats -->
+        <div class="perf-summary-grid" id="perf-summary-grid"></div>
+
+        <!-- Performance Metrics -->
+        <div class="perf-grid">
+            <!-- Trading Activity -->
+            <div class="perf-card">
+                <h3>Trading Activity</h3>
+                <table class="perf-table">
+                    <thead>
+                        <tr><th>Metric</th><th>Value</th></tr>
+                    </thead>
+                    <tbody>
+                        <tr><td>Total Completed Trades</td><td id="perf-total-trades">—</td></tr>
+                        <tr><td>Winning Trades</td><td id="perf-winning-trades">—</td></tr>
+                        <tr><td>Losing Trades</td><td id="perf-losing-trades">—</td></tr>
+                        <tr><td>Break-Even Trades</td><td id="perf-break-even">—</td></tr>
+                        <tr><td>Open Trades</td><td id="perf-open-trades">—</td></tr>
+                        <tr><td>Total Volume Traded</td><td id="perf-total-volume">—</td></tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <!-- Performance Percentages -->
+            <div class="perf-card">
+                <h3>Performance Rates</h3>
+                <div class="percentage-grid">
+                    <div class="percentage-item">
+                        <div class="percentage-label">Win Rate</div>
+                        <div class="percentage-value" id="perf-win-rate">—%</div>
+                    </div>
+                    <div class="percentage-item">
+                        <div class="percentage-label">Loss Rate</div>
+                        <div class="percentage-value" id="perf-loss-rate">—%</div>
+                    </div>
+                    <div class="percentage-item">
+                        <div class="percentage-label">Break-Even Rate</div>
+                        <div class="percentage-value" id="perf-break-even-rate">—%</div>
+                    </div>
+                    <div class="percentage-item">
+                        <div class="percentage-label">Profitability</div>
+                        <div class="percentage-value" id="perf-profitability">—</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Financial Metrics -->
+            <div class="perf-card">
+                <h3>Financial Performance</h3>
+                <table class="perf-table">
+                    <thead>
+                        <tr><th>Metric</th><th>Value</th></tr>
+                    </thead>
+                    <tbody>
+                        <tr><td>Gross Profit</td><td id="perf-gross-profit">—</td></tr>
+                        <tr><td>Gross Loss</td><td id="perf-gross-loss">—</td></tr>
+                        <tr><td>Net Profit</td><td id="perf-net-profit">—</td></tr>
+                        <tr><td>Commission</td><td id="perf-commission">—</td></tr>
+                        <tr><td>Swap</td><td id="perf-swap">—</td></tr>
+                        <tr><td>Average Winner</td><td id="perf-avg-winner">—</td></tr>
+                        <tr><td>Average Loser</td><td id="perf-avg-loser">—</td></tr>
+                        <tr><td>Largest Winner</td><td id="perf-max-winner">—</td></tr>
+                        <tr><td>Largest Loser</td><td id="perf-max-loser">—</td></tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <!-- Risk Metrics -->
+            <div class="perf-card">
+                <h3>Risk & Expectancy</h3>
+                <table class="perf-table">
+                    <thead>
+                        <tr><th>Metric</th><th>Value</th></tr>
+                    </thead>
+                    <tbody>
+                        <tr><td>Profit Factor</td><td id="perf-profit-factor">—</td></tr>
+                        <tr><td>Average Trade Expectancy</td><td id="perf-expectancy">—</td></tr>
+                        <tr><td>Maximum Drawdown</td><td id="perf-max-drawdown">—</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </section>
+
+    <!-- ========= LOWER WORKSPACE: TABS ========= -->
+    <section class="lower-section">
+        <div class="tabs">
+            <button class="tab active" data-tab="trade-history">Trade History</button>
+            <button class="tab" data-tab="decision-journal">Decision Journal</button>
+            <button class="tab" data-tab="trade-trials">Trade Trials</button>
+            <button class="tab" data-tab="execution-journal">Execution Journal</button>
+            <button class="tab" data-tab="system-journal">System Journal</button>
+            <button class="tab" data-tab="system-health">System Health</button>
+                <button class="tab" data-tab="bot-voice">Bot Voice</button>
+            <button class="tab" data-tab="pro-analyst">Pro Analyst</button>
+        </div>
+
+        <!-- Trade History Tab -->
+        <div class="tab-content active" id="tab-trade-history">
+            <div class="tab-toolbar">
+                <div class="search-bar">
+                    <input type="text" id="trade-search" placeholder="Search trades..." aria-label="Search trades">
+                </div>
+                <div class="trials-filters" role="group" aria-label="Trade history filters">
+                    <button class="trials-filter active" data-trade-filter="all">All</button>
+                    <button class="trials-filter" data-trade-filter="profit">Profits</button>
+                    <button class="trials-filter" data-trade-filter="loss">Losses</button>
+                </div>
+                <button class="btn-secondary" id="trade-export">Export CSV</button>
+            </div>
+            <div id="trade-history-summary" class="trade-history-summary" style="display:flex;gap:12px;flex-wrap:wrap;margin:8px 0 12px;font-size:13px;"></div>
+            <div class="table-wrap"><table class="data-table" id="trade-history-table">
+                <thead>
+                    <tr>
+                        <th>Trade ID</th>
+                        <th>Direction</th>
+                        <th>TF</th>
+                        <th>Volume</th>
+                        <th>Entry</th>
+                        <th>Exit</th>
+                        <th>Entry Time</th>
+                        <th>Duration</th>
+                        <th>P/L</th>
+                    </tr>
+                </thead>
+                <tbody id="trade-history-body"></tbody>
+            </table></div>
+            <h3 style="margin-top:16px">Decision Ledger (Trend Pullback Scalp)</h3>
+            <div class="table-wrap"><table class="data-table" id="decision-ledger-table">
+                <thead><tr><th>Time</th><th>Bias</th><th>Trig</th><th>Grade</th><th>Mult</th><th>Lots</th><th>SL</th><th>TP</th><th>Result</th><th>Reason</th></tr></thead>
+                <tbody id="decision-ledger-body"></tbody>
+            </table></div>
+        </div>
+
+        <!-- Decision Journal Tab -->
+        <div class="tab-content" id="tab-decision-journal">
+            <div class="tab-toolbar">
+                <div class="search-bar">
+                    <input type="text" id="decision-search" placeholder="Search decisions..." aria-label="Search decisions">
+                </div>
+                <button class="btn-secondary" id="decision-export">Export CSV</button>
+            </div>
+            <div class="table-wrap"><table class="data-table" id="decision-journal-table">
+                <thead>
+                    <tr>
+                        <th>Time</th>
+                        <th>Strategy</th>
+                        <th>Timeframe</th>
+                        <th>Decision</th>
+                        <th>Entry Price</th>
+                        <th>Rationale</th>
+                    </tr>
+                </thead>
+                <tbody id="decision-journal-body"></tbody>
+            </table></div>
+        </div>
+
+        <!-- Trade Trials Tab -->
+        <div class="tab-content" id="tab-trade-trials">
+            <div class="tab-toolbar trials-toolbar">
+                <div class="search-bar">
+                    <input type="text" id="trials-search" placeholder="Search trade trials..." aria-label="Search trade trials">
+                </div>
+                <div class="trials-filters" role="group" aria-label="Trade trial filters">
+                    <button class="btn-secondary trials-filter active" data-filter="all">All</button>
+                    <button class="btn-secondary trials-filter" data-filter="executed">Executed</button>
+                    <button class="btn-secondary trials-filter" data-filter="rejected-risk">Rejected risk</button>
+                    <button class="btn-secondary trials-filter" data-filter="invalid-stops">Invalid stops</button>
+                    <button class="btn-secondary trials-filter" data-filter="market-closed">Market closed</button>
+                </div>
+                <div class="panel-header-controls"><span id="trade-trials-count" class="api-status status-pending">—</span></div>
+            </div>
+            <div class="table-wrap"><table class="data-table" id="trade-trials-table">
+                <thead>
+                    <tr>
+                        <th>Time</th>
+                        <th>Stage</th>
+                        <th>Decision</th>
+                        <th>Dir</th>
+                        <th>TF</th>
+                        <th>Strategy</th>
+                        <th>Entry</th>
+                        <th>SL</th>
+                        <th>TP</th>
+                        <th>Score</th>
+                        <th>Reason</th>
+                    </tr>
+                </thead>
+                <tbody id="trade-trials-body"><tr><td colspan="11" style="text-align:center;color:#6b7280;">Loading…</td></tr></tbody>
+            </table></div>
+        </div>
+
+        <!-- Execution Journal Tab -->
+        <div class="tab-content" id="tab-execution-journal">
+            <div class="tab-toolbar">
+                <div class="search-bar">
+                    <input type="text" id="execution-search" placeholder="Search executions..." aria-label="Search executions">
+                </div>
+                <button class="btn-secondary" id="execution-export">Export CSV</button>
+            </div>
+            <div class="table-wrap"><table class="data-table" id="execution-journal-table">
+                <thead>
+                    <tr>
+                        <th>Time</th>
+                        <th>Event Type</th>
+                        <th>Ticket</th>
+                        <th>Direction</th>
+                        <th>Status</th>
+                    </tr>
+                </thead>
+                <tbody id="execution-journal-body"></tbody>
+            </table></div>
+        </div>
+
+        <!-- System Journal Tab -->
+        <div class="tab-content" id="tab-system-journal">
+            <div class="tab-toolbar">
+                <div class="search-bar">
+                    <input type="text" id="system-search" placeholder="Search system events..." aria-label="Search system events">
+                </div>
+                <button class="btn-secondary" id="system-export">Export CSV</button>
+            </div>
+            <div class="system-log" id="system-log"></div>
+        </div>
+
+        <!-- System Health Tab -->
+
+        <div class="tab-content" id="tab-bot-voice">
+            <div class="card" style="padding:12px;">
+                <div style="display:flex;gap:12px;flex-wrap:wrap;">
+                    <div style="flex:2;min-width:280px;">
+                        <h3>Live Bot Feed</h3>
+                        <div id="narrator-feed" style="height:320px;overflow:auto;border:1px solid #333;padding:8px;background:#111;"></div>
+                    </div>
+                    <div style="flex:1;min-width:280px;">
+                        <h3>Chat with Bot</h3>
+                        <div id="chat-log" style="height:260px;overflow:auto;border:1px solid #333;padding:8px;background:#111;margin-bottom:8px;"></div>
+                        <div style="display:flex;gap:6px;">
+                            <input id="chat-input" type="text" placeholder="Ask: What are you doing now?" style="flex:1;" />
+                            <button id="chat-send">Send</button>
+                        </div>
+                        <div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap;">
+                            <button class="chat-quick" data-q="What are you doing now?">Status</button>
+                            <button class="chat-quick" data-q="Why didn't you trade?">Why no trade?</button>
+                            <button class="chat-quick" data-q="Show open trades">Open trades</button>
+                            <button class="chat-quick" data-q="How am I doing today?">Today</button>
+                            <button class="chat-quick" data-q="Is it safe? Is it live?">Safety</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="tab-content" id="tab-system-health">
+            <div class="health-grid" id="health-grid"></div>
+            <div class="health-summary" id="health-summary"></div>
+        </div>
+
+        <div class="tab-content" id="tab-pro-analyst">
+            <div class="tab-toolbar"><h3>Professional XAU/USD Analyst (Read-only)</h3><button class="btn-secondary btn-sm" id="pro-analyst-refresh">Refresh</button></div>
+            <div id="pro-analyst-status" style="font-size:12px;color:#94a3b8;margin:8px 0;">No analysis loaded. Advisory only - no orders placed.</div>
+            <div id="pro-analyst-report" style="display:grid;gap:12px;"></div>
+            <div class="panel-section" id="news-intel-panel" style="margin-top:16px;">
+                <div class="section-header"><h3>Market News & Economic Intelligence (Advisory)</h3><button class="btn-secondary btn-sm" id="news-intel-refresh">Refresh</button></div>
+                <div id="news-intel-status" style="font-size:12px;color:#94a3b8;margin:8px 0;">No news loaded. Advisory only.</div>
+                <div id="news-intel-content" style="display:grid;gap:12px;"></div>
+            </div>
+
+            <div class="panel-section" id="vei-panel" style="margin-top:16px;">
+                <div class="section-header"><h3>Entry Intelligence (VEI) — Shadow Mode</h3><button class="refresh-btn" id="vei-refresh-btn" style="padding:4px 10px;font-size:12px;">Refresh</button></div>
+                <div id="vei-status" style="font-size:12px;color:#94a3b8;margin:8px 0;">No VEI decisions loaded. Shadow mode only (no orders).</div>
+                <div id="vei-content" style="display:grid;gap:10px;"></div>
+            </div>
+        </div>
+    </section>
+
+    <!-- Scripts -->
+    <div id="toast-container" class="toast-container" aria-live="assertive"></div>
+<script src="lightweight-charts.js"></script>
+<script src="config.js?v=20261219a"></script>
+<script src="dashboard.js?v=20261219j"></script>
+<script>
+(async function(){
+  function apiUrl(endpoint){
+    if (window.vindexApiUrl) return window.vindexApiUrl(endpoint);
+    const base = String(window.VINDEX_API_BASE_URL || '').trim().replace(/\/$/, '');
+    if (!base) return endpoint;
+    return endpoint.startsWith('/') ? (base + endpoint) : (base + '/' + endpoint);
+  }
+  function isRemoteReadOnly(){
+    const host = (location.hostname || '').toLowerCase();
+    const isLocalHost = host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '';
+    const hasRemoteBase = !!String(window.VINDEX_API_BASE_URL || '').trim() || !!String(window.VINDEX_WS_URL || '').trim();
+    return !isLocalHost || hasRemoteBase;
+  }
+  async function refreshLiveTradingStatus(){
+    try{
+      const btn=document.getElementById('liveTradingToggleBtn');
+      const badge=document.getElementById('liveTradingBadge');
+      const meta=document.getElementById('liveTradingMeta');
+      if(!badge||!meta||!btn) return;
+      if (isRemoteReadOnly()) {
+        badge.className = 'live-trading-badge is-off';
+        badge.innerHTML = '<i class="fa-solid fa-lock" aria-hidden="true"></i> REMOTE READ-ONLY';
+        meta.textContent = 'Live controls disabled on remote dashboard';
+        btn.disabled = true;
+        btn.title = 'Disabled for remote/read-only deployment';
+        return;
+      }
+      const r = await fetch(apiUrl('/api/trading/live-status'));
+      const d = await r.json();
+      const on=!!d.live_authorized;
+      badge.className = 'live-trading-badge ' + (on ? 'is-on' : 'is-off');
+      badge.innerHTML = '<i class="fa-solid ' + (on ? 'fa-lock-open' : 'fa-lock') + '" aria-hidden="true"></i> ' + (on ? 'LIVE ENABLED' : 'LIVE OFF');
+      const blockers=(d.activation_blockers||[]).filter(Boolean);
+      meta.textContent = (d.account_mode||'UNKNOWN') + ' | ' + (d.broker||'') + (blockers.length && !on ? ' | ' + blockers[0] : '');
+      meta.title = blockers.join(' | ');
+      btn.innerHTML = '<i class="fa-solid fa-power-off" aria-hidden="true"></i> ' + (on ? 'Disable Live' : 'Enable Live');
+      btn.dataset.state = on ? 'on' : 'off';
+      btn.disabled = false;
+    }catch(e){
+      const meta=document.getElementById('liveTradingMeta'); if(meta) meta.textContent='Status unavailable';
+    }
+  }
+  async function toggleLiveTrading(){
+    if (isRemoteReadOnly()) { alert('Live trading controls are disabled in remote/read-only mode.'); return; }
+    const btn=document.getElementById('liveTradingToggleBtn'); if(!btn) return;
+    const isOn=btn.dataset.state==='on';
+    if(!isOn){
+      if(!confirm('Enable LIVE trading authorization? Backend will verify real LIVE account. DEMO accounts are rejected.')) return;
+      const typed=prompt('Type ENABLE LIVE to confirm:');
+      if(typed!=='ENABLE LIVE'){ alert('Confirmation text did not match. LIVE not enabled.'); return; }
+      btn.disabled=true;
+      const r=await fetch(apiUrl('/api/trading/live-enable'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({confirm:'ENABLE LIVE'})});
+      const d=await r.json().catch(()=>({}));
+      if(!r.ok||!d.ok) alert('LIVE enable rejected: ' + (d.error || (d.activation_blockers||[]).join(', ') || r.status));
+    } else {
+      if(!confirm('Disable LIVE trading authorization? New LIVE entries will be blocked immediately. Existing positions/SL/TP are NOT closed.')) return;
+      btn.disabled=true;
+      const r=await fetch(apiUrl('/api/trading/live-disable'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({confirm:'DISABLE LIVE'})});
+      const d=await r.json().catch(()=>({}));
+      if(!r.ok||!d.ok) alert('Disable failed: ' + (d.error||r.status));
+    }
+    await refreshLiveTradingStatus();
+  }
+  document.addEventListener('DOMContentLoaded', function(){
+    const btn=document.getElementById('liveTradingToggleBtn');
+    if(btn) btn.addEventListener('click', toggleLiveTrading);
+    refreshLiveTradingStatus();
+    setInterval(refreshLiveTradingStatus, 10000);
+  });
+})();
+</script>
+<script>
+(function(){
+  const ticks=[];
+  function fmt(v,d=2){ return (v===null||v===undefined||v===''||Number.isNaN(Number(v))) ? '--' : Number(v).toFixed(d); }
+  function updateTicker(){
+    const t=window._lastTick||{};
+    const bid=t.bid??t.Bid??null;
+    const ask=t.ask??t.Ask??null;
+    const spread=(bid!=null && ask!=null) ? (Number(ask)-Number(bid)) : (t.spread??null);
+    const sym=(document.getElementById('chart-symbol-title')?.textContent||'XAUUSD').trim() || 'XAUUSD';
+    const set=(id,val)=>{const el=document.getElementById(id); if(el) el.textContent=val;};
+    set('ticker-symbol', sym);
+    set('ticker-bid', fmt(bid,2));
+    set('ticker-ask', fmt(ask,2));
+    set('ticker-spread', fmt(spread,2));
+    set('depth-bid', fmt(bid,2));
+    set('depth-ask', fmt(ask,2));
+    set('depth-spread', fmt(spread,2));
+    const ts = t.time ? new Date(Number(t.time)*1000).toLocaleTimeString() : (t.timestamp || t.last_update || '--');
+    set('depth-tick-time', ts || '--');
+    const rawMkt = (document.getElementById('chart-status')?.textContent || t.status || '--').trim();
+    const mkt = rawMkt.length > 28 ? (rawMkt.slice(0,28).trim() + '…') : rawMkt;
+    set('ticker-market-status', mkt || '--');
+    const sess = document.getElementById('session-name')?.textContent || '--';
+    set('ticker-session', sess);
+    const mode = (document.getElementById('trading-mode')?.textContent||'DEMO').replace(/[^A-Z ]/g,'').trim() || 'DEMO';
+    set('ticker-mode', mode.includes('LIVE') ? 'LIVE' : 'DEMO');
+    if(bid!=null || ask!=null){
+      const row={time:new Date().toLocaleTimeString(), bid:fmt(bid,2), ask:fmt(ask,2), spread:fmt(spread,2)};
+      const last=ticks[0];
+      if(!last || last.bid!==row.bid || last.ask!==row.ask){
+        ticks.unshift(row); if(ticks.length>8) ticks.length=8;
+        const box=document.getElementById('recent-ticks');
+        if(box){ box.innerHTML='<div style="display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:4px 8px;font-family:var(--font-mono);font-size:11px;">'
+          +'<span style="color:#848E9C;">Time</span><span style="color:#848E9C;">Bid</span><span style="color:#848E9C;">Ask</span><span style="color:#848E9C;">Spread</span>'
+          +ticks.map(x=>`<span style="color:#848E9C;">${x.time}</span><span style="color:#0ECB81;">${x.bid}</span><span style="color:#F6465D;">${x.ask}</span><span style="color:#EAECEF;">${x.spread}</span>`).join('')
+          +'</div>'; }
+      }
+    }
+  }
+  setInterval(updateTicker, 1500);
+  document.addEventListener('DOMContentLoaded', updateTicker);
+})();
+</script>
+<script>
+(function(){
+  const KEY='vindex-theme';
+  const mql = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+  function getMode(){ try { const v=localStorage.getItem(KEY); return (v==='light'||v==='dark'||v==='system')?v:'system'; } catch(e){ return 'system'; } }
+  function resolve(mode){ if(mode==='light'||mode==='dark') return mode; return (mql && mql.matches) ? 'dark' : 'light'; }
+  function apply(mode, persist){
+    const resolved = resolve(mode);
+    document.documentElement.setAttribute('data-theme', resolved);
+    document.documentElement.setAttribute('data-theme-mode', mode);
+    if(persist){ try { localStorage.setItem(KEY, mode); } catch(e){} }
+    document.querySelectorAll('.theme-btn[data-theme-mode]').forEach(btn=>{
+      const on = btn.getAttribute('data-theme-mode') === mode;
+      btn.classList.toggle('active', on);
+      btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+    window.dispatchEvent(new CustomEvent('vindex-theme-changed', {detail:{mode, resolved}}));
+    if (window.applyChartTheme) window.applyChartTheme();
+  }
+  window.vindexSetTheme = function(mode){ apply(mode, true); };
+  document.addEventListener('click', function(e){
+    const btn = e.target.closest('.theme-btn[data-theme-mode]');
+    if(!btn) return;
+    apply(btn.getAttribute('data-theme-mode'), true);
+  });
+  if(mql){
+    const onChange = function(){ if(getMode()==='system') apply('system', false); };
+    if(mql.addEventListener) mql.addEventListener('change', onChange);
+    else if(mql.addListener) mql.addListener(onChange);
+  }
+  apply(getMode(), false);
+})();
+</script>
+</body>
+</html>

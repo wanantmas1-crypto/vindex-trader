@@ -1,0 +1,107 @@
+﻿# Secrets / credentials
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.pfx
+*credentials*.json
+*secret*.json
+*token*.txt
+ngrok.yml
+ngrok_api.json
+ngrok_api.log
+ngrok_ws.log
+deploy.log
+run_ngrok*.bat
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+.venv/
+venv/
+ENV/
+env/
+
+# Test / tooling caches
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+.tox/
+
+# Logs / runtime outputs
+logs/
+*.log
+*.err
+*.out
+ws_events.jsonl
+
+# Runtime databases / local state
+*.sqlite
+*.sqlite3
+*.db
+*.db-shm
+*.db-wal
+journal.db
+narrator.db
+vindex.sqlite
+
+# Local data / exports / temp artifacts
+data/
+*.bak
+*.tmp
+*.temp
+
+# IDE / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Node
+node_modules/
+
+# Build / packaging outputs
+build/
+dist/
+*.exe
+*.msi
+*.pkg
+*.app
+artifacts/
+
+# PyInstaller
+*.spec.bak
+
+# Vercel local
+.vercel/
+
+# Test/debug output dumps (root)
+debug_*.txt
+debug_*.log
+*_output.txt
+*_junit.xml
+*_tests.txt
+M15_*_junit.xml
+M14_*_junit.xml
+m15_autonomous*.err
+_step*_junit.xml
+pytest*.txt
+nul
+
+# Evidence / screenshots / local artifacts
+*_SCREENSHOT_EVIDENCE/
+M15_*_SCREENSHOT_EVIDENCE/
+M15_*_BROWSER_EVIDENCE/
+
+# Personal/unrelated files
+axi_product_schedule_2026-07.pdf
+
+# Generated root binaries
+VINDEX AI Trader.exe
