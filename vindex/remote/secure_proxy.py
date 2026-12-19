@@ -146,7 +146,9 @@ def _proxy_http(method, path, headers, body=b""):
             val = _sign_session(exp)
             cookie = f"{SESSION_COOKIE}={val}; Path=/; HttpOnly; Secure; SameSite=None; Max-Age={SESSION_TTL}"
             _log("session_created", ip=ip)
-            return _json_response(HTTPStatus.OK, {"ok": True, "expires_in": SESSION_TTL}, origin, [("Set-Cookie", cookie)])
+            # Return session token for cross-site browsers that block third-party cookies.
+            # This is a short-lived signed session token (not the permanent remote token).
+            return _json_response(HTTPStatus.OK, {"ok": True, "expires_in": SESSION_TTL, "session_token": val, "token_type": "session"}, origin, [("Set-Cookie", cookie)])
         if _session_ok(headers):
             return _json_response(HTTPStatus.OK, {"ok": True, "authenticated": True}, origin)
         _log("auth_failed", ip=ip, path=p); return _json_response(HTTPStatus.UNAUTHORIZED, {"error":"unauthorized"}, origin)
@@ -154,9 +156,10 @@ def _proxy_http(method, path, headers, body=b""):
         cookie = f"{SESSION_COOKIE}=; Path=/; HttpOnly; Secure; SameSite=None; Max-Age=0"
         return _json_response(HTTPStatus.OK, {"ok": True}, origin, [("Set-Cookie", cookie)])
 
-    # normal auth: cookie session OR bearer token
+    # normal auth: cookie session OR bearer session token OR permanent token
     auth = headers.get("Authorization", "")
-    bearer_ok = auth.lower().startswith("bearer ") and _check_token(auth[7:].strip())
+    bearer = auth[7:].strip() if auth.lower().startswith("bearer ") else ""
+    bearer_ok = bool(bearer) and (_check_token(bearer) or _verify_session(bearer))
     if not (bearer_ok or _session_ok(headers)):
         _log("auth_failed", ip=ip, path=p); return _json_response(HTTPStatus.UNAUTHORIZED, {"error":"unauthorized"}, origin)
     if not _path_allowed(method, path):
@@ -206,7 +209,8 @@ async def ws_handler(ws, path=None):
         try:
             raw = await asyncio.wait_for(ws.recv(), timeout=10)
             msg = json.loads(raw)
-            token_ok = isinstance(msg, dict) and msg.get("type") == "auth" and _check_token(str(msg.get("token","")))
+            tok = str(msg.get("token","")) if isinstance(msg, dict) else ""
+            token_ok = isinstance(msg, dict) and msg.get("type") == "auth" and (_check_token(tok) or _verify_session(tok))
             if not token_ok:
                 _log("ws_auth_failed", ip=peer); await ws.close(1008, "unauthorized"); return
         except Exception:

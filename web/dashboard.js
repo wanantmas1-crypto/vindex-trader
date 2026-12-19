@@ -123,7 +123,13 @@ function showRemoteConnectPrompt() {
     try {
       const res = await fetch(vindexApiUrl('/api/remote/session'), { method: 'GET', headers: { 'Authorization': 'Bearer ' + token, 'ngrok-skip-browser-warning': '1' }, credentials: 'include' });
       if (!res.ok) { msg.textContent = 'Authentication failed.'; return; }
-      try { sessionStorage.removeItem('vindex_remote_token'); } catch(e) {}
+      let data = {};
+      try { data = await res.json(); } catch(e) {}
+      try {
+        // Store short-lived session token only (never the permanent token).
+        if (data && data.session_token) sessionStorage.setItem('vindex_remote_session', String(data.session_token));
+        sessionStorage.removeItem('vindex_remote_token');
+      } catch(e) {}
       msg.textContent = 'Connected. Reloading...';
       setTimeout(() => location.reload(), 400);
     } catch (e) {
@@ -135,7 +141,7 @@ window.showRemoteConnectPrompt = showRemoteConnectPrompt;
 
 async function remoteLogout() {
   try { await fetch(vindexApiUrl('/api/remote/logout'), { method: 'GET', credentials: 'include', headers: { 'ngrok-skip-browser-warning': '1' } }); } catch(e) {}
-  try { sessionStorage.removeItem('vindex_remote_token'); } catch(e) {}
+  try { sessionStorage.removeItem('vindex_remote_token'); sessionStorage.removeItem('vindex_remote_session'); } catch(e) {}
   location.reload();
 }
 window.remoteLogout = remoteLogout;
@@ -150,8 +156,8 @@ async function apiFetch(endpoint, options = {}) {
             const opts = Object.assign({}, options);
             const headers = new Headers(opts.headers || {});
             try {
-                const remoteToken = sessionStorage.getItem('vindex_remote_token') || '';
-                if (remoteToken && !headers.has('Authorization')) headers.set('Authorization', 'Bearer ' + remoteToken);
+                const remoteSession = sessionStorage.getItem('vindex_remote_session') || sessionStorage.getItem('vindex_remote_token') || '';
+                if (remoteSession && !headers.has('Authorization')) headers.set('Authorization', 'Bearer ' + remoteSession);
             } catch (e) {}
             // ngrok free tier browser warning bypass for API calls
             if (!headers.has('ngrok-skip-browser-warning')) headers.set('ngrok-skip-browser-warning', '1');
@@ -1461,9 +1467,9 @@ function connectWebSocket() {
         console.log('WebSocket socket opened (awaiting auth/data)');
         // Remote read-only proxy may require auth as first WS message (cookie auth may also be used).
         try {
-            const remoteToken = sessionStorage.getItem('vindex_remote_token') || '';
-            if (remoteToken) {
-                ws.send(JSON.stringify({ type: 'auth', token: remoteToken }));
+            const remoteSession = sessionStorage.getItem('vindex_remote_session') || sessionStorage.getItem('vindex_remote_token') || '';
+            if (remoteSession) {
+                ws.send(JSON.stringify({ type: 'auth', token: remoteSession }));
             }
         } catch (e) {}
         setConnectionUiState('AUTHENTICATING');
