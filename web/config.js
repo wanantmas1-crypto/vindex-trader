@@ -1,4 +1,4 @@
-﻿// Vindex Trader frontend runtime configuration.
+// Vindex Trader frontend runtime configuration.
 // This file may be replaced during deployment to inject public environment values.
 // Do NOT put secrets here. Values are visible to browser users.
 (function () {

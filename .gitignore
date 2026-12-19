@@ -105,3 +105,5 @@ axi_product_schedule_2026-07.pdf
 
 # Generated root binaries
 VINDEX AI Trader.exe
+.vercel
+.env*

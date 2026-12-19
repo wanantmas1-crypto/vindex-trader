@@ -1,4 +1,1 @@
-﻿{
-  "buildCommand": "node scripts/write-config.mjs",
-  "outputDirectory": "."
-}
+{"buildCommand":"node scripts/write-config.mjs","outputDirectory":"."}
