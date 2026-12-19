@@ -104,6 +104,35 @@ function vindexApiUrl(endpoint) {
 window.vindexApiUrl = vindexApiUrl;
 window.vindexRuntimeConfig = vindexRuntimeConfig;
 
+// --- Remote connect UI (no DevTools/manual sessionStorage required) ---
+function showRemoteConnectPrompt() {
+  const cfg = (typeof vindexRuntimeConfig === 'function') ? vindexRuntimeConfig() : {};
+  if (cfg.isLocalHost) return;
+  if (document.getElementById('remote-connect-panel')) return;
+  const panel = document.createElement('div');
+  panel.id = 'remote-connect-panel';
+  panel.style.cssText = 'position:fixed;right:16px;bottom:16px;z-index:99999;background:#111827;color:#e5e7eb;padding:14px 16px;border:1px solid #374151;border-radius:10px;max-width:360px;box-shadow:0 8px 24px rgba(0,0,0,.35);font:13px/1.4 system-ui';
+  panel.innerHTML = '<div style="font-weight:700;margin-bottom:6px">Connect to Vindex Engine</div><div style="font-size:12px;color:#9ca3af;margin-bottom:8px">Enter the remote access token stored on your Windows PC.</div><input id="remote-connect-token" type="password" placeholder="Remote access token" style="width:100%;padding:8px;border-radius:6px;border:1px solid #4b5563;background:#0b1220;color:#fff;margin-bottom:8px"/><div style="display:flex;gap:8px"><button id="remote-connect-btn" style="padding:8px 10px;border-radius:6px;border:0;background:#10b981;color:#062016;font-weight:700;cursor:pointer">Connect</button><button id="remote-connect-cancel" style="padding:8px 10px;border-radius:6px;border:1px solid #4b5563;background:transparent;color:#e5e7eb;cursor:pointer">Close</button></div><div id="remote-connect-msg" style="margin-top:8px;font-size:12px;color:#9ca3af"></div>';
+  document.body.appendChild(panel);
+  panel.querySelector('#remote-connect-cancel').onclick = () => panel.remove();
+  panel.querySelector('#remote-connect-btn').onclick = async () => {
+    const token = (panel.querySelector('#remote-connect-token').value || '').trim();
+    const msg = panel.querySelector('#remote-connect-msg');
+    if (!token) { msg.textContent = 'Token required.'; return; }
+    msg.textContent = 'Connecting...';
+    try {
+      const res = await fetch(vindexApiUrl('/api/remote/session'), { method: 'GET', headers: { 'Authorization': 'Bearer ' + token, 'ngrok-skip-browser-warning': '1' }, credentials: 'include' });
+      if (!res.ok) { msg.textContent = 'Authentication failed.'; return; }
+      try { sessionStorage.setItem('vindex_remote_token', token); } catch(e) {}
+      msg.textContent = 'Connected. Reloading...';
+      setTimeout(() => location.reload(), 400);
+    } catch (e) {
+      msg.textContent = 'Connection failed. Check engine/tunnel.';
+    }
+  };
+}
+window.showRemoteConnectPrompt = showRemoteConnectPrompt;
+
 // --- API Helper ---
 async function apiFetch(endpoint, options = {}) {
     const method = (options.method || 'GET').toUpperCase();
@@ -120,12 +149,14 @@ async function apiFetch(endpoint, options = {}) {
             // ngrok free tier browser warning bypass for API calls
             if (!headers.has('ngrok-skip-browser-warning')) headers.set('ngrok-skip-browser-warning', '1');
             opts.headers = headers;
+            opts.credentials = opts.credentials || 'include';
             const response = await fetch(vindexApiUrl(endpoint), opts);
             if (!response.ok) {
                 let msg = `API error: ${response.status}`;
                 try { const e = await response.json(); if (e && e.error) msg = e.error; } catch {}
                 const err = new Error(msg);
                 err.status = response.status;
+                if (response.status === 401) showRemoteConnectPrompt();
                 throw err;
             }
             return response.json();

@@ -1,16 +1,5 @@
-﻿"""
-Single-port Vindex remote read-only proxy (API + WS on same port).
-
-HTTP(S via ngrok): GET/HEAD/OPTIONS /api/* -> local API upstream (read-only allowlist)
-WS: /ws -> local WS upstream after auth message
-
-Auth:
-- API: Authorization: Bearer <token>
-- WS: first message {"type":"auth","token":"<token>"}
-Token from VINDEX_REMOTE_TOKEN or VINDEX_REMOTE_TOKEN_FILE. No secrets logged.
-"""
-from __future__ import annotations
-import asyncio, json, os, time, hmac, urllib.parse, urllib.request, urllib.error, threading
+﻿from __future__ import annotations
+import asyncio, json, os, time, hmac, hashlib, base64, urllib.parse, urllib.request, urllib.error, threading
 from collections import defaultdict, deque
 from http import HTTPStatus
 
@@ -29,6 +18,8 @@ TOKEN_FILE_ENV = "VINDEX_REMOTE_TOKEN_FILE"
 RATE_LIMIT_WINDOW = int(os.environ.get("VINDEX_REMOTE_RATE_WINDOW_SEC", "60"))
 RATE_LIMIT_MAX = int(os.environ.get("VINDEX_REMOTE_RATE_MAX", "120"))
 MAX_BODY_BYTES = int(os.environ.get("VINDEX_REMOTE_MAX_BODY_BYTES", "1048576"))
+SESSION_COOKIE = "vindex_remote_session"
+SESSION_TTL = int(os.environ.get("VINDEX_REMOTE_SESSION_TTL_SEC", "28800"))  # 8h
 
 ALLOW_GET_PREFIXES = (
     "/api/health", "/api/runtime/snapshot", "/api/account", "/api/positions",
@@ -36,6 +27,7 @@ ALLOW_GET_PREFIXES = (
     "/api/trading/statistics", "/api/trading/history", "/api/journal",
     "/api/decision-ledger", "/api/opportunities", "/api/narrator",
     "/api/backtest", "/api/vei", "/api/pro-analyst", "/api/news",
+    "/api/remote/session", "/api/remote/logout",
 )
 DENY_PREFIXES = (
     "/api/trading/live-enable", "/api/trading/live-disable", "/api/bot",
@@ -47,7 +39,7 @@ _rate_lock = threading.Lock()
 _rate_buckets = defaultdict(deque)
 
 def _log(event, **fields):
-    safe = {k:v for k,v in fields.items() if k.lower() not in {"token","authorization","cookie","secret"}}
+    safe = {k:v for k,v in fields.items() if k.lower() not in {"token","authorization","cookie","secret","set-cookie"}}
     print(json.dumps({"ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "event": event, **safe}), flush=True)
 
 def _load_token():
@@ -61,6 +53,38 @@ def _load_token():
 def _check_token(provided: str) -> bool:
     expected = _load_token()
     return bool(expected and provided) and hmac.compare_digest(provided, expected)
+
+def _sign_session(exp: int) -> str:
+    key = _load_token().encode("utf-8")
+    msg = f"v1|{exp}".encode("utf-8")
+    sig = hmac.new(key, msg, hashlib.sha256).hexdigest()
+    payload = base64.urlsafe_b64encode(msg).decode().rstrip("=")
+    return f"{payload}.{sig}"
+
+def _verify_session(value: str) -> bool:
+    try:
+        payload_b64, sig = value.split(".", 1)
+        pad = "=" * (-len(payload_b64) % 4)
+        msg = base64.urlsafe_b64decode(payload_b64 + pad)
+        exp = int(msg.decode().split("|")[1])
+        if exp < int(time.time()): return False
+        key = _load_token().encode("utf-8")
+        good = hmac.new(key, msg, hashlib.sha256).hexdigest()
+        return hmac.compare_digest(sig, good)
+    except Exception:
+        return False
+
+def _get_cookie(headers, name: str) -> str:
+    cookie = headers.get("Cookie", "") or ""
+    for part in cookie.split(";"):
+        if "=" in part:
+            k,v = part.split("=",1)
+            if k.strip() == name: return v.strip()
+    return ""
+
+def _session_ok(headers) -> bool:
+    v = _get_cookie(headers, SESSION_COOKIE)
+    return bool(v) and _verify_session(v)
 
 def _origin_allowed(origin: str) -> bool:
     return bool(origin) and origin in ALLOWED_ORIGINS
@@ -78,21 +102,25 @@ def _rate_ok(key: str) -> bool:
 def _path_allowed(method: str, path: str) -> bool:
     p = urllib.parse.urlsplit(path).path
     for d in DENY_PREFIXES:
-        if p == d or p.startswith(d + "/"): 
+        if p == d or p.startswith(d + "/"):
             return False
     if method in ("GET","HEAD","OPTIONS"):
         return any(p == a or p.startswith(a + "/") for a in ALLOW_GET_PREFIXES)
     return False
 
-def _cors(origin: str):
+def _cors(origin: str, allow_credentials=False):
     h = []
     if _origin_allowed(origin):
-        h += [("Access-Control-Allow-Origin", origin), ("Vary", "Origin"), ("Access-Control-Allow-Headers", "Authorization, Content-Type"), ("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS")]
+        h += [("Access-Control-Allow-Origin", origin), ("Vary", "Origin"), ("Access-Control-Allow-Headers", "Authorization, Content-Type, ngrok-skip-browser-warning"), ("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS")]
+        if allow_credentials:
+            h += [("Access-Control-Allow-Credentials", "true")]
     return h
 
-def _json_response(status, obj, origin=""):
+def _json_response(status, obj, origin="", extra_headers=None):
     body = json.dumps(obj).encode()
-    headers = Headers([("Content-Type","application/json"),("Content-Length",str(len(body))),("Cache-Control","no-store"),* _cors(origin)])
+    headers = Headers([("Content-Type","application/json"),("Content-Length",str(len(body))),("Cache-Control","no-store"),* _cors(origin, allow_credentials=True)])
+    for k,v in (extra_headers or []):
+        headers[k] = v
     return status, headers, body
 
 def _proxy_http(method, path, headers, body=b""):
@@ -106,13 +134,33 @@ def _proxy_http(method, path, headers, body=b""):
     ip = headers.get("X-Forwarded-For", "local").split(",")[0].strip()
     if not _rate_ok(ip):
         _log("rate_limited", ip=ip); return _json_response(HTTPStatus.TOO_MANY_REQUESTS, {"error":"rate_limited"}, origin)
+
+    # session/login endpoints
+    if p == "/api/remote/session":
+        auth = headers.get("Authorization", "")
+        bearer_ok = auth.lower().startswith("bearer ") and _check_token(auth[7:].strip())
+        if bearer_ok:
+            exp = int(time.time()) + SESSION_TTL
+            val = _sign_session(exp)
+            cookie = f"{SESSION_COOKIE}={val}; Path=/; HttpOnly; Secure; SameSite=None; Max-Age={SESSION_TTL}"
+            _log("session_created", ip=ip)
+            return _json_response(HTTPStatus.OK, {"ok": True, "expires_in": SESSION_TTL}, origin, [("Set-Cookie", cookie)])
+        if _session_ok(headers):
+            return _json_response(HTTPStatus.OK, {"ok": True, "authenticated": True}, origin)
+        _log("auth_failed", ip=ip, path=p); return _json_response(HTTPStatus.UNAUTHORIZED, {"error":"unauthorized"}, origin)
+    if p == "/api/remote/logout":
+        cookie = f"{SESSION_COOKIE}=; Path=/; HttpOnly; Secure; SameSite=None; Max-Age=0"
+        return _json_response(HTTPStatus.OK, {"ok": True}, origin, [("Set-Cookie", cookie)])
+
+    # normal auth: cookie session OR bearer token
     auth = headers.get("Authorization", "")
-    if not (auth.lower().startswith("bearer ") and _check_token(auth[7:].strip())):
+    bearer_ok = auth.lower().startswith("bearer ") and _check_token(auth[7:].strip())
+    if not (bearer_ok or _session_ok(headers)):
         _log("auth_failed", ip=ip, path=p); return _json_response(HTTPStatus.UNAUTHORIZED, {"error":"unauthorized"}, origin)
     if not _path_allowed(method, path):
         _log("deny_path", ip=ip, method=method, path=p); return _json_response(HTTPStatus.FORBIDDEN, {"error":"forbidden_read_only"}, origin)
     url = API_UPSTREAM + path
-    req = urllib.request.Request(url, data=body if body else None, method=method)
+    req = urllib.request.Request(url, data=None, method=method)
     for h in ("Accept","Content-Type"):
         v = headers.get(h)
         if v: req.add_header(h, v)
@@ -123,22 +171,18 @@ def _proxy_http(method, path, headers, body=b""):
         data = e.read(); status = e.code; ctype = e.headers.get("Content-Type", "application/json")
     except Exception:
         _log("upstream_error", ip=ip, path=p); return _json_response(HTTPStatus.BAD_GATEWAY, {"error":"upstream_unavailable"}, origin)
-    resp_headers = Headers([("Content-Type", ctype), ("Content-Length", str(len(data))), ("Cache-Control","no-store"), * _cors(origin)])
+    resp_headers = Headers([("Content-Type", ctype), ("Content-Length", str(len(data))), ("Cache-Control","no-store"), * _cors(origin, allow_credentials=True)])
     return status, resp_headers, data
 
 async def process_request(path, request_headers):
-    # websockets 17.x signature: (path, request_headers)
     headers = request_headers
     method = "GET"
-    # Let WS upgrade through for /ws
     if urllib.parse.urlsplit(path).path == '/ws' and str(headers.get("Upgrade", "")).lower() == "websocket":
         return None
-    # For non-WS requests, proxy as HTTP (read-only)
     body = b''
     return _proxy_http(method, path, headers, body)
 
 async def ws_handler(ws, path='/ws'):
-    # websockets 17.x signature: (websocket, path)
     headers = getattr(ws, 'request_headers', {})
     origin = headers.get("Origin", "")
     peer = getattr(ws, 'remote_address', ('unknown',0))[0]
@@ -147,14 +191,17 @@ async def ws_handler(ws, path='/ws'):
         await ws.close(1008, "forbidden"); return
     if origin and not _origin_allowed(origin):
         _log("ws_deny_origin", ip=peer); await ws.close(1008, "origin not allowed"); return
-    # first message must be auth
-    try:
-        raw = await asyncio.wait_for(ws.recv(), timeout=10)
-        msg = json.loads(raw)
-        if not (isinstance(msg, dict) and msg.get("type") == "auth" and _check_token(str(msg.get("token","")))):
+    # allow cookie session OR first auth message
+    cookie_ok = _session_ok(headers)
+    if not cookie_ok:
+        try:
+            raw = await asyncio.wait_for(ws.recv(), timeout=10)
+            msg = json.loads(raw)
+            token_ok = isinstance(msg, dict) and msg.get("type") == "auth" and _check_token(str(msg.get("token","")))
+            if not token_ok:
+                _log("ws_auth_failed", ip=peer); await ws.close(1008, "unauthorized"); return
+        except Exception:
             _log("ws_auth_failed", ip=peer); await ws.close(1008, "unauthorized"); return
-    except Exception:
-        _log("ws_auth_failed", ip=peer); await ws.close(1008, "unauthorized"); return
     _log("ws_auth_ok", ip=peer)
     try:
         async with websockets.connect(WS_UPSTREAM) as upstream:
@@ -164,7 +211,6 @@ async def ws_handler(ws, path='/ws'):
                         obj = json.loads(m)
                         if isinstance(obj, dict) and obj.get("type") in ("subscribe","ping"):
                             await upstream.send(m)
-                        # drop everything else (read-only)
                     except Exception:
                         pass
             async def u2c():
