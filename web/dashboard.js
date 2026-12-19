@@ -123,7 +123,7 @@ function showRemoteConnectPrompt() {
     try {
       const res = await fetch(vindexApiUrl('/api/remote/session'), { method: 'GET', headers: { 'Authorization': 'Bearer ' + token, 'ngrok-skip-browser-warning': '1' }, credentials: 'include' });
       if (!res.ok) { msg.textContent = 'Authentication failed.'; return; }
-      try { sessionStorage.setItem('vindex_remote_token', token); } catch(e) {}
+      try { sessionStorage.removeItem('vindex_remote_token'); } catch(e) {}
       msg.textContent = 'Connected. Reloading...';
       setTimeout(() => location.reload(), 400);
     } catch (e) {
@@ -132,6 +132,13 @@ function showRemoteConnectPrompt() {
   };
 }
 window.showRemoteConnectPrompt = showRemoteConnectPrompt;
+
+async function remoteLogout() {
+  try { await fetch(vindexApiUrl('/api/remote/logout'), { method: 'GET', credentials: 'include', headers: { 'ngrok-skip-browser-warning': '1' } }); } catch(e) {}
+  try { sessionStorage.removeItem('vindex_remote_token'); } catch(e) {}
+  location.reload();
+}
+window.remoteLogout = remoteLogout;
 
 // --- API Helper ---
 async function apiFetch(endpoint, options = {}) {

@@ -4,8 +4,9 @@ from collections import defaultdict, deque
 from http import HTTPStatus
 
 import websockets
-from websockets.server import serve
+from websockets.asyncio.server import serve
 from websockets.datastructures import Headers
+from websockets.http11 import Response
 from websockets.exceptions import ConnectionClosed
 
 API_UPSTREAM = os.environ.get("VINDEX_API_UPSTREAM", "http://127.0.0.1:8097")
@@ -121,7 +122,8 @@ def _json_response(status, obj, origin="", extra_headers=None):
     headers = Headers([("Content-Type","application/json"),("Content-Length",str(len(body))),("Cache-Control","no-store"),* _cors(origin, allow_credentials=True)])
     for k,v in (extra_headers or []):
         headers[k] = v
-    return status, headers, body
+    reason = getattr(status, 'phrase', 'OK')
+    return Response(status.value if hasattr(status,'value') else int(status), reason, headers, body)
 
 def _proxy_http(method, path, headers, body=b""):
     origin = headers.get("Origin", "")
@@ -172,11 +174,17 @@ def _proxy_http(method, path, headers, body=b""):
     except Exception:
         _log("upstream_error", ip=ip, path=p); return _json_response(HTTPStatus.BAD_GATEWAY, {"error":"upstream_unavailable"}, origin)
     resp_headers = Headers([("Content-Type", ctype), ("Content-Length", str(len(data))), ("Cache-Control","no-store"), * _cors(origin, allow_credentials=True)])
-    return status, resp_headers, data
+    from http import HTTPStatus as _HS
+    try:
+        reason = _HS(status).phrase
+    except Exception:
+        reason = 'OK'
+    return Response(status, reason, resp_headers, data)
 
-async def process_request(path, request_headers):
-    headers = request_headers
-    method = "GET"
+async def process_request(connection, request):
+    headers = request.headers
+    method = getattr(request, 'method', 'GET') or 'GET'
+    path = request.path
     if urllib.parse.urlsplit(path).path == '/ws' and str(headers.get("Upgrade", "")).lower() == "websocket":
         return None
     body = b''

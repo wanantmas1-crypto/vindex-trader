@@ -61,6 +61,8 @@
                 </div>
                 <button id="risk-settings-btn-top" class="btn-secondary btn-sm" title="Risk & targets settings"><i class="fa-solid fa-sliders" aria-hidden="true"></i> Settings</button>
                 <button id="fix-health-btn" class="btn-secondary btn-sm" title="Run safe health recovery"><i class="fa-solid fa-screwdriver-wrench" aria-hidden="true"></i> Fix Health</button>
+                <button id="remote-connect-btn-top" class="btn-secondary btn-sm" title="Connect to remote engine" onclick="if(typeof showRemoteConnectPrompt==='function')showRemoteConnectPrompt();"><i class="fa-solid fa-plug" aria-hidden="true"></i> Connect</button>
+                <button id="remote-logout-btn-top" class="btn-secondary btn-sm" title="Logout remote session" onclick="if(typeof remoteLogout==='function')remoteLogout();">Logout</button>
             </div>
         </div>
     </header>
